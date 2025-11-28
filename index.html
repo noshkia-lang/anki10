@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>فلش‌کارت</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            direction: rtl;
+            max-width: 600px;
+            margin: auto;
+            padding: 1rem;
+            background: #f9f9f9;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        label,
+        button,
+        input,
+        textarea {
+            display: block;
+            margin-top: .5rem;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 60px;
+            box-sizing: border-box;
+        }
+
+        #question,
+        #answer {
+            white-space: pre-wrap;
+            margin: 1rem 0;
+        }
+
+        .card {
+            border: 1px solid #ddd;
+            padding: .5rem;
+            margin: .3rem 0;
+            border-radius: 5px;
+        }
+
+        .page {
+            padding: 1rem;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>فلش‌کارت</h1>
+
+    <!-- صفحه انتخاب دِک -->
+    <div id="pageDeckSelect" class="page">
+        <h2>انتخاب یا ساخت دِک</h2>
+        <label>نام دِک جدید:
+            <input id="newDeckName" />
+        </label>
+        <button onclick="createDeck()">ساخت دِک</button>
+        <h3>دِک‌های موجود</h3>
+        <div id="deckList"></div>
+    </div>
+
+    <!-- صفحه مرور دِک -->
+    <div id="pageDeckView" class="page hidden">
+        <h2 id="deckViewTitle"></h2>
+        <button onclick="showPage('pageDeckSelect')">بازگشت</button>
+        <button onclick="showPage('pageAddCard')">افزودن کارت</button>
+        <button onclick="startDeckStudy()">شروع مرور</button>
+
+        <h3>کارت‌ها</h3>
+        <div id="cardsList"></div>
+    </div>
+
+    <!-- صفحه افزودن کارت -->
+    <div id="pageAddCard" class="page hidden">
+        <h2>افزودن کارت</h2>
+        <label>سؤال:
+            <textarea id="cardQ"></textarea>
+        </label>
+        <label>پاسخ:
+            <textarea id="cardA"></textarea>
+        </label>
+        <button onclick="addCard()">افزودن</button>
+        <button onclick="showPage('pageDeckView')">بازگشت</button>
+    </div>
+
+    <!-- بخش مرور کارت‌ها -->
+    <div id="pageStudy" class="page hidden">
+        <h2>مرور کارت‌ها</h2>
+        <div id="studyCardArea">
+            <div id="question"></div>
+            <div id="answer" class="hidden"></div>
+        </div>
+        <button id="showAnswerBtn" onclick="showAnswer()">نمایش پاسخ</button>
+        <div id="ratingBtns" class="hidden">
+            <button onclick="handleStudyRating(1)">خیلی سخت</button>
+            <button onclick="handleStudyRating(3)">متوسط</button>
+            <button onclick="handleStudyRating(5)">آسون</button>
+        </div>
+        <button onclick="cancelStudy()">لغو مرور</button>
+    </div>
+
+    <script>
+        let data = JSON.parse(localStorage.getItem('flashData')) || { decks: [] };
+        let selectedDeckId = null;
+        let studyQueue = [];
+        let retryQueue = []; // کارت‌هایی که سخت بودند
+        let currentCard = null;
+        let sessionAttempts = {};
+
+        function saveData() {
+            localStorage.setItem('flashData', JSON.stringify(data));
+        }
+
+        function showPage(pageId) {
+            document.querySelectorAll('.page').forEach(v => v.classList.add('hidden'));
+            document.getElementById(pageId).classList.remove('hidden');
+            if (pageId === 'pageDeckSelect') renderDecks();
+            if (pageId === 'pageDeckView') renderDeckCards();
+        }
+
+        function createDeck() {
+            const name = document.getElementById('newDeckName').value.trim();
+            if (!name) return;
+            data.decks.push({ id: Date.now(), name, cards: [] });
+            saveData();
+            document.getElementById('newDeckName').value = '';
+            renderDecks();
+        }
+
+        function renderDecks() {
+            const list = document.getElementById('deckList');
+            list.innerHTML = '';
+            data.decks.forEach(deck => {
+                const btn = document.createElement('button');
+                btn.textContent = deck.name;
+                btn.onclick = () => selectDeck(deck.id);
+                list.appendChild(btn);
+            });
+        }
+
+        function selectDeck(deckId) {
+            selectedDeckId = deckId;
+            const deck = data.decks.find(x => x.id === deckId);
+            document.getElementById('deckViewTitle').textContent = "دِک: " + deck.name;
+            renderDeckCards();
+            showPage('pageDeckView');
+        }
+
+        function renderDeckCards() {
+            const deck = data.decks.find(x => x.id === selectedDeckId);
+            const container = document.getElementById('cardsList');
+            container.innerHTML = '';
+            deck.cards.forEach(card => {
+                const div = document.createElement('div');
+                div.className = 'card';
+                div.innerHTML = `<strong>${card.q}</strong><br>${card.a}`;
+                container.appendChild(div);
+            });
+        }
+
+        function addCard() {
+            const q = document.getElementById('cardQ').value.trim();
+            const a = document.getElementById('cardA').value.trim();
+            if (!q || !a) return alert('لطفا سؤال و پاسخ را وارد کنید.');
+
+            const deck = data.decks.find(x => x.id === selectedDeckId);
+            deck.cards.push({ id: Date.now(), q, a, EF: 2.5, interval: 1, repetition: 0 });
+            saveData();
+            document.getElementById('cardQ').value = '';
+            document.getElementById('cardA').value = '';
+            showPage('pageDeckView');
+        }
+
+        function showPageAddCard() {
+            showPage('pageAddCard');
+        }
+
+        function startDeckStudy() {
+            const deck = data.decks.find(x => x.id === selectedDeckId);
+            if (!deck || deck.cards.length === 0) return alert('این دِک کارت ندارد.');
+            studyQueue = [...deck.cards];
+            retryQueue = [];
+            sessionAttempts = {};
+            showNextStudyCard();
+            showPage('pageStudy');
+        }
+
+        function showNextStudyCard() {
+            if (studyQueue.length === 0) {
+                if (retryQueue.length > 0) {
+                    studyQueue = retryQueue;
+                    retryQueue = [];
+                    alert('الان کارت‌هایی که سخت بودند مرور می‌شوند.');
+                    showNextStudyCard();
+                    return;
+                }
+                alert('خسته نباشی — مرور تمام شد.');
+                showPage('pageDeckView');
+                return;
+            }
+
+            currentCard = studyQueue.shift();
+            document.getElementById('question').textContent = currentCard.q;
+            document.getElementById('answer').textContent = currentCard.a;
+            document.getElementById('answer').classList.add('hidden');
+            document.getElementById('showAnswerBtn').classList.remove('hidden');
+            document.getElementById('ratingBtns').classList.add('hidden');
+        }
+
+        function showAnswer() {
+            document.getElementById('answer').classList.remove('hidden');
+            document.getElementById('showAnswerBtn').classList.add('hidden');
+            document.getElementById('ratingBtns').classList.remove('hidden');
+        }
+
+        function handleStudyRating(score) {
+            const deck = data.decks.find(x => x.id === selectedDeckId);
+            const realCard = deck.cards.find(c => c.id === currentCard.id);
+
+            if (score < 4) retryQueue.push(currentCard);
+            if (realCard) {
+                if (score === 5) realCard.interval = 3;
+            }
+
+            saveData();
+            showNextStudyCard();
+        }
+
+        function cancelStudy() {
+            alert('مرور لغو شد.');
+            showPage('pageDeckView');
+        }
+
+        renderDecks();
+    </script>
+
+</body>
+
+</html>
